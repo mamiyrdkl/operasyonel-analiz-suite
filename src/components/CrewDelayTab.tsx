@@ -176,11 +176,21 @@ export default function CrewDelayTab() {
   const handleFile = async (file: File) => {
     setFileName(file.name);
 
+    try {
     // Dynamic import xlsx
-    const XLSX = (await import('xlsx')).default;
+    const XLSX = await import('xlsx');
     const data = await file.arrayBuffer();
-    const workbook = XLSX.read(data, { type: 'array' });
-    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+    const workbook = XLSX.read(data, { type: 'array', cellDates: true });
+    
+    let sheetName = workbook.SheetNames[0];
+    for (const name of workbook.SheetNames) {
+      const s = workbook.Sheets[name];
+      if (s && s['!ref']) {
+        sheetName = name;
+        break;
+      }
+    }
+    const sheet = workbook.Sheets[sheetName];
     const jsonData = XLSX.utils.sheet_to_json<string[]>(sheet, { header: 1 });
 
     if (jsonData.length < 2) return;
@@ -209,6 +219,10 @@ export default function CrewDelayTab() {
     } else {
       setShowColumnMapper(true);
     }
+    } catch (err) {
+      console.error('Dosya okuma hatası:', err);
+      alert('Dosya okunurken hata oluştu. Lütfen geçerli bir Excel veya CSV dosyası yükleyin.');
+    }
   };
 
   const processData = (headers: string[], rows: string[][], mapping: ColumnMapping) => {
@@ -234,9 +248,8 @@ export default function CrewDelayTab() {
       // Tarihi formatla
       let dateStr = getFieldValue(row, 'date');
       if (dateStr) {
-        // Excel serial number kontrolü
         const num = Number(dateStr);
-        if (!isNaN(num) && num > 40000 && num < 60000) {
+        if (!isNaN(num) && num > 20000 && num < 90000) {
           const excelDate = new Date((num - 25569) * 86400 * 1000);
           dateStr = excelDate.toISOString().split('T')[0];
         }
@@ -412,7 +425,7 @@ export default function CrewDelayTab() {
             <input
               ref={fileInputRef}
               type="file"
-              accept=".xlsx,.xls,.csv"
+              accept=".xlsx,.xls,.xlsm,.xlsb,.csv,.ods,.tsv"
               className="hidden"
               onChange={handleFileInput}
             />
@@ -420,7 +433,7 @@ export default function CrewDelayTab() {
             <p className="text-sm font-semibold text-slate-700 mb-1">
               {isDragging ? 'Dosyayı bırakın...' : 'Excel dosyanızı sürükleyin veya tıklayın'}
             </p>
-            <p className="text-xs text-slate-400">.xlsx, .xls, .csv formatları desteklenir</p>
+            <p className="text-xs text-slate-400">.xlsx, .xls, .xlsm, .xlsb, .csv, .ods formatları desteklenir</p>
           </div>
 
           <div className="mt-8 bg-slate-50 rounded-xl p-5 border border-slate-200 text-left">

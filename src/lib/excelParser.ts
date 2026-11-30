@@ -1,121 +1,216 @@
 import * as XLSX from 'xlsx';
 
 export const HEADER_ALIASES = {
-    flight: ["FLIGHT NO", "UCUS NO", "UÇUŞ NO", "SEFER NO", "FLIGHT", "SEFER", "SEFER SAYISI", "UÇUŞ", "FLİGHT", "FLİGHT NO", "UCUS", "UÇUŞ", "FLT", "FLT NO", "SEFER NO.", "UÇUŞ NO.", "F.NO"],
-    depPort: ["DEP PORT", "DEP", "KALKIS", "KALKIŞ", "ORIGIN", "NEREDEN", "DEP.", "ORİGİN", "NEREDEN"],
-    arrPort: ["ARR PORT", "ARR", "VARIS", "VARIŞ", "DEST", "NEREYE", "ARR."],
-    std: ["STD", "PLANLANAN KALKIS", "PLANLANAN KALKIŞ", "SCHED DEP", "STD LOCAL", "STD (LOCAL)", "SAAT", "TİME", "TIME", "SÜRE", "SURE", "S.T.D.", "STD.", "SCHED"],
-    atd: ["ATD", "GERCEKLESEN KALKIS", "GERÇEKLEŞEN KALKIŞ", "ACTUAL DEP", "ATD LOCAL"],
-    sta: ["STA", "PLANLANAN VARIS", "PLANLANAN VARIŞ"],
-    ata: ["ATA", "GERCEKLESEN VARIS", "GERÇEKLEŞEN VARIŞ"],
-    dateLong: ["STD LONG", "STD DATE", "TARIH", "TARİH", "FLIGHT DATE", "SEFER TARİHİ", "DATE", "GUN", "GÜN", "TARİH (LOCAL)", "TARİH", "FLIGHT DATE"],
+    flight: [
+        "FLIGHT NO", "UCUS NO", "UÇUŞ NO", "SEFER NO", "FLIGHT", "SEFER", "SEFER SAYISI", 
+        "UÇUŞ", "FLİGHT", "FLİGHT NO", "UCUS", "FLT", "FLT NO", "SEFER NO.", "UÇUŞ NO.", 
+        "F.NO", "FLIGHT NUMBER", "FLIGHT_NO", "SEFER_NO", "UCUS_NO"
+    ],
+    depPort: [
+        "DEP PORT", "DEP", "KALKIS", "KALKIŞ", "ORIGIN", "NEREDEN", "DEP.", "ORİGİN", 
+        "DEPARTURE", "ADEP", "FROM", "ORIG", "DEP AIRPORT", "KALKIS YERI", "KALKIŞ YERİ"
+    ],
+    arrPort: [
+        "ARR PORT", "ARR", "VARIS", "VARIŞ", "DEST", "NEREYE", "ARR.", "ADES", 
+        "DESTINATION", "ARRIVAL", "TO", "ARR AIRPORT", "VARIS YERI", "VARIŞ YERİ"
+    ],
+    std: [
+        "STD", "PLANLANAN KALKIS", "PLANLANAN KALKIŞ", "SCHED DEP", "STD LOCAL", "STD (LOCAL)", 
+        "SAAT", "TİME", "TIME", "SÜRE", "SURE", "S.T.D.", "STD.", "SCHED", "STD UTC", 
+        "STD (UTC)", "SOBT", "DEP TIME UTC", "PLANLANAN"
+    ],
+    atd: [
+        "ATD", "GERCEKLESEN KALKIS", "GERÇEKLEŞEN KALKIŞ", "ACTUAL DEP", "ATD LOCAL", 
+        "ATD (LOCAL)", "ATD UTC", "ATD (UTC)", "AOBT", "ACTUAL", "GERCEKLESEN", "GERÇEKLEŞEN"
+    ],
+    sta: [
+        "STA", "PLANLANAN VARIS", "PLANLANAN VARIŞ", "SCHED ARR", "SIBT"
+    ],
+    ata: [
+        "ATA", "GERCEKLESEN VARIS", "GERÇEKLEŞEN VARIŞ", "ACTUAL ARR", "AIBT"
+    ],
+    dateLong: [
+        "STD LONG", "STD DATE", "TARIH", "TARİH", "FLIGHT DATE", "SEFER TARİHİ", "SEFER TARIHI", 
+        "DATE", "GUN", "GÜN", "TARİH (LOCAL)", "TARIH (LOCAL)", "FLIGHT_DATE", "DEP DATE", 
+        "UÇUŞ TARİHİ", "UCUS TARIHI"
+    ],
     dateUtc: ["DEP TIME UTC", "STD (UTC)", "STD UTC"],
     dateLocal: ["DEP TIME LOCAL", "STD (LOCAL)", "STD LOCAL"],
-    remark: ["CREW TRACKING REMARK", "REMARK", "ACIKLAMA", "AÇIKLAMA", "NOTE", "NOT"]
+    remark: [
+        "CREW TRACKING REMARK", "REMARK", "ACIKLAMA", "AÇIKLAMA", "NOTE", "NOT", 
+        "DESCRIPTION", "DESC", "DELAY DESCRIPTION", "DELAY REASON", "REMARKS", "NOTES", 
+        "GECIKME ACIKLAMASI", "GECİKME AÇIKLAMASI"
+    ]
 };
+
+/** Normalizes a string for robust matching across Turkish/English uppercase and whitespace */
+export function normStr(s: any): string {
+    if (s === null || s === undefined) return "";
+    return String(s)
+        .replace(/\u00A0/g, ' ')
+        .replace(/[\r\n\t]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toUpperCase()
+        .replace(/İ/g, 'I')
+        .replace(/Ğ/g, 'G')
+        .replace(/Ü/g, 'U')
+        .replace(/Ş/g, 'S')
+        .replace(/Ö/g, 'O')
+        .replace(/Ç/g, 'C');
+}
 
 export function cleanStr(s: any): string {
     if (s === null || s === undefined) return "";
     return String(s)
         .replace(/\u00A0/g, ' ')
         .replace(/\s+/g, ' ')
-        .trim()
-        .toLocaleUpperCase('tr-TR');
+        .trim();
 }
 
 export function findColumnIndex(row: any[], possibleNames: string[]): number {
-    const upperRow = row.map(x => cleanStr(x));
+    const normRow = row.map(x => normStr(x));
+    const normPossible = possibleNames.map(x => normStr(x));
     
     // 1. Exact strict match
-    for (const name of possibleNames) {
-        const idx = upperRow.indexOf(name);
+    for (const name of normPossible) {
+        const idx = normRow.indexOf(name);
         if (idx !== -1) return idx;
     }
     
-    // 2. Partial match fallback (Flexible AI-like detection)
-    for (const name of possibleNames) {
-        const idx = upperRow.findIndex(cell => cell.includes(name));
+    // 2. Partial match fallback (Flexible detection)
+    for (const name of normPossible) {
+        const idx = normRow.findIndex(cell => cell.includes(name) || (name.length > 3 && cell.length > 3 && name.includes(cell)));
         if (idx !== -1) return idx;
     }
     
     return -1;
 }
 
-export function parseFlightDate(value: any, isLocal: boolean): Date | null {
-    if (!value) return null;
-    let dateObj: Date | null = null;
-
-    if (typeof value === 'number') {
-        const adjustment = isLocal ? -0.125 : 0;
-        dateObj = new Date(Date.UTC(1899, 11, 30) + (value + adjustment) * 86400000);
-    } else if (typeof value === 'string') {
-        const dmy = value.match(/(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})/);
-        if (dmy) {
-            const d = parseInt(dmy[1], 10);
-            const m = parseInt(dmy[2], 10) - 1;
-            let y = parseInt(dmy[3], 10);
-            
-            // Re-map 2-digit years
-            if (y < 100) y += 2000;
-
-            const timeMatch = value.match(/(\d{1,2}):(\d{1,2})/);
-            if (timeMatch && isLocal) {
-                const h = parseInt(timeMatch[1], 10);
-                if (h < 3) {
-                    const tempDate = new Date(Date.UTC(y, m, d)); 
-                    tempDate.setUTCDate(tempDate.getUTCDate() - 1); 
-                    dateObj = tempDate;
-                } else { 
-                     dateObj = new Date(Date.UTC(y, m, d)); 
-                }
-            } else { 
-                 dateObj = new Date(Date.UTC(y, m, d)); 
-            }
-        }
+export function parseFlightDate(value: any, isLocal: boolean = false): Date | null {
+    if (value === null || value === undefined || value === '') return null;
+    
+    // 1. JavaScript Date instance
+    if (value instanceof Date && !isNaN(value.getTime())) {
+        return value;
     }
-    return (dateObj && !isNaN(dateObj.getTime())) ? dateObj : null;
+
+    // 2. Excel numeric serial (e.g. 46108 or string "46108")
+    const numVal = Number(value);
+    if (!isNaN(numVal) && numVal > 20000 && numVal < 90000) {
+        const adjustment = isLocal ? -0.125 : 0;
+        const d = new Date(Date.UTC(1899, 11, 30) + (numVal + adjustment) * 86400000);
+        return isNaN(d.getTime()) ? null : d;
+    }
+
+    const str = String(value).trim();
+
+    // 3. ISO format: YYYY-MM-DD or YYYY/MM/DD or YYYY.MM.DD
+    const ymdMatch = str.match(/^(\d{4})[./-](\d{1,2})[./-](\d{1,2})/);
+    if (ymdMatch) {
+        const y = parseInt(ymdMatch[1], 10);
+        const m = parseInt(ymdMatch[2], 10) - 1;
+        const d = parseInt(ymdMatch[3], 10);
+        const dt = new Date(Date.UTC(y, m, d));
+        return isNaN(dt.getTime()) ? null : dt;
+    }
+
+    // 4. European / Turkish format: DD.MM.YYYY or DD/MM/YYYY or DD-MM-YYYY
+    const dmyMatch = str.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})/);
+    if (dmyMatch) {
+        const d = parseInt(dmyMatch[1], 10);
+        const m = parseInt(dmyMatch[2], 10) - 1;
+        let y = parseInt(dmyMatch[3], 10);
+        if (y < 100) y += 2000;
+        const dt = new Date(Date.UTC(y, m, d));
+        return isNaN(dt.getTime()) ? null : dt;
+    }
+
+    // 5. Standard Date parse fallback
+    const parsed = new Date(str);
+    if (!isNaN(parsed.getTime()) && parsed.getFullYear() > 1990 && parsed.getFullYear() < 2100) {
+        return parsed;
+    }
+
+    return null;
 }
 
 export function extractDelayColumns(headerRow: any[]) {
     const delayCols: { codeIdx: number; timeIdx: number }[] = [];
+    const normHeaders = headerRow.map(h => normStr(h));
     
-    headerRow.forEach((cell, idx) => {
-        const c = cleanStr(cell);
-        if (c.includes("DELAY CODE") || c.includes("GECIKME KODU") || c.includes("GECİKME KODU") || (c.includes("CODE") && (c.includes("DLY") || c.includes("GEC"))) || c.includes("CODE") || c.includes("KOD")) {
+    // Keywords for delay duration / time columns
+    const timeKeywords = [
+        "TIME", "SURE", "DURATION", "DAKIKA", "DK", "MIN", "MINS", "MINUTES", 
+        "DELAY MIN", "GECIKME SURE", "DELAY DURATION", "DELAY TIME"
+    ];
+
+    normHeaders.forEach((c, idx) => {
+        const isCodeCol = (
+            c.includes("DELAY CODE") || 
+            c.includes("GECIKME KODU") || 
+            (c.includes("CODE") && (c.includes("DLY") || c.includes("GEC") || c.includes("DELAY"))) ||
+            c === "CODE" || c === "KOD" || c === "DELAY CODE" || c === "IATA" || c === "DELAY REASON CODE"
+        );
+
+        if (isCodeCol) {
             const suffix = c.replace(/[^0-9]/g, '');
             let tCol = -1;
-            
-            tCol = headerRow.findIndex((hc, hIdx) => {
-                if (hIdx === idx) return false; 
-                const h = cleanStr(hc);
+
+            // 1. Same suffix match (e.g. DELAY CODE 1 with DL TIME 1)
+            tCol = normHeaders.findIndex((h, hIdx) => {
+                if (hIdx === idx) return false;
                 const hSuffix = h.replace(/[^0-9]/g, '');
-                const isTime = h.includes("TIME") || h.includes("TİME") || h.includes("SURE") || h.includes("SÜRE") || h.includes("DURATION") || h.includes("DAKIKA") || h.includes("DAKİKA") || h === "DK";
-                return isTime && (suffix === "" || hSuffix === suffix); 
+                const isTime = timeKeywords.some(kw => h.includes(kw));
+                return isTime && (suffix === "" || hSuffix === suffix);
             });
 
-            if (tCol === -1) {
-                const nextHeader = cleanStr(headerRow[idx + 1]);
-                if (nextHeader && (nextHeader.includes("TIME") || nextHeader.includes("TİME") || nextHeader.includes("SURE") || nextHeader.includes("SÜRE") || nextHeader.includes("DK") || nextHeader.includes("DAKIKA") || nextHeader.includes("DAKİKA"))) {
-                    tCol = idx + 1;
-                }
+            // 2. Adjacent column check (check previous and next column)
+            if (tCol === -1 && idx > 0) {
+                const prev = normHeaders[idx - 1];
+                if (timeKeywords.some(kw => prev.includes(kw))) tCol = idx - 1;
+            }
+            if (tCol === -1 && idx < normHeaders.length - 1) {
+                const next = normHeaders[idx + 1];
+                if (timeKeywords.some(kw => next.includes(kw))) tCol = idx + 1;
             }
 
-            if (tCol !== -1) {
+            // 3. Any time column
+            if (tCol === -1) {
+                tCol = normHeaders.findIndex((h, hIdx) => {
+                    if (hIdx === idx) return false;
+                    return timeKeywords.some(kw => h.includes(kw));
+                });
+            }
+
+            if (tCol !== -1 && !delayCols.some(dc => dc.codeIdx === idx)) {
                 delayCols.push({ codeIdx: idx, timeIdx: tCol });
             }
         }
     });
 
+    // Fallback: standard numbering aliases
     if (delayCols.length === 0) {
-         const stdDelayGroups = [1, 2, 3, 4].map(n => ({ 
-             c: [`DELAY CODE ${n}`, `GECIKME KODU ${n}`], 
-             t: [`DL TIME ${n}`, `GECIKME SURESI ${n}`] 
-         }));
-         stdDelayGroups.forEach(g => {
-             const ci = findColumnIndex(headerRow, g.c);
-             const ti = findColumnIndex(headerRow, g.t);
-             if (ci !== -1 && ti !== -1) delayCols.push({ codeIdx: ci, timeIdx: ti });
-         });
+        const stdDelayGroups = [1, 2, 3, 4].map(n => ({ 
+            c: [`DELAY CODE ${n}`, `GECIKME KODU ${n}`, `CODE ${n}`, `KOD ${n}`], 
+            t: [`DL TIME ${n}`, `GECIKME SURESI ${n}`, `TIME ${n}`, `SURE ${n}`, `DELAY MIN ${n}`] 
+        }));
+        stdDelayGroups.forEach(g => {
+            const ci = findColumnIndex(headerRow, g.c);
+            const ti = findColumnIndex(headerRow, g.t);
+            if (ci !== -1 && ti !== -1 && !delayCols.some(dc => dc.codeIdx === ci)) {
+                delayCols.push({ codeIdx: ci, timeIdx: ti });
+            }
+        });
+    }
+
+    // Final fallback: single generic code col and single generic time col
+    if (delayCols.length === 0) {
+        const codeIdx = normHeaders.findIndex(h => h.includes("CODE") || h.includes("KOD"));
+        const timeIdx = normHeaders.findIndex(h => timeKeywords.some(kw => h.includes(kw)));
+        if (codeIdx !== -1 && timeIdx !== -1 && codeIdx !== timeIdx) {
+            delayCols.push({ codeIdx, timeIdx });
+        }
     }
     
     return delayCols;
@@ -137,7 +232,7 @@ export function parseDelayTime(raw: any): number {
         return Math.round(numVal * 1440);
     }
     
-    // String with colon "3:27"
+    // String with colon "3:27" or "03:27"
     const str = String(raw).trim();
     const colonMatch = str.match(/^(\d{1,2}):(\d{2})$/);
     if (colonMatch) {
@@ -157,16 +252,60 @@ export function parseDelayTime(raw: any): number {
         }
         return intVal;
     }
-    
-    return parseInt(str, 10) || 0;
+
+    // String with suffix like "45 min" or "45 dk"
+    const cleaned = str.replace(/[^0-9]/g, '');
+    return parseInt(cleaned, 10) || 0;
 }
 
+// Standard IATA Crew Delay Code descriptions
+const STANDARD_CREW_CODES: Record<string, string> = {
+    '61': 'Kokpit Ekibi - Kaptan/F.O. Eksik veya Geç',
+    '62': 'Kabin Ekibi - Eksik veya Geç',
+    '63': 'Ekip Planlama / Rezervasyon Hatası',
+    '64': 'Ekip Eğitim',
+    '64B': 'Kokpit personelinin görev süresi aşımı',
+    '64D': 'Ekip planlaması veya ekip kontrol hatası',
+    '64E': 'Ekip Kaynaklı - Diğer (64E)',
+    '65': 'Ekip Devamsızlık / Özel Talep',
+    '66': 'Ekip Geç Kalma (Diğer)',
+    '67': 'Ekip Legalite (Yasal Dinlenme)',
+    '67B': 'Kabin ekibi görev süresi aşımı',
+    '67E': 'Ekip planlaması veya ekip kontrol hatası',
+    '67F': 'Yedek Kabin Ekibi beklenmesi',
+    '68': 'Ekip Sağlık / Revir',
+    '69': 'Ekip - Diğer Sebepler',
+    '94': 'Kabin ekibinin bağlantılı seferi',
+    '94A': 'Kabin ekibinin planlı uçuşa geç kalması',
+    '94B': 'Kabin ekibinin planlı uçuşa geç kalması',
+    '95': 'Tüm ekibin bağlantılı seferi',
+    '95A': 'Tüm ekibin planlı uçuşa geç kalması',
+    '95B': 'Tüm ekibin planlı uçuşa geç kalması',
+    '95C': 'Kokpit ekibinin planlı uçuşa geç kalması',
+    '95D': 'Kokpit ekibinin planlı uçuşa geç kalması'
+};
+
 /**
- * Gecikme kodunu ayarlardaki kodlarla eşleştir (tüm sekmeler aynı mantığı kullanır)
- * SADECE tam eşleşme: ayarlarda tanımlı olmayan kodlar analize dahil EDİLMEZ
- * Örnek: Ayarlarda "95, 95A, 95B, 95C, 95D" var → "95H" eşleşMEZ
+ * Gecikme kodunu ayarlardaki kodlarla eşleştir
+ * Öncelik kullanıcı ayarlarında; bulunamazsa standart IATA ekip gecikme kodları kullanılır.
  */
-export function matchDelayCode(code: string, delayCodes: { code: string; desc: string }[]): { code: string; desc: string } | null {
+export function matchDelayCode(code: string, delayCodes: { code: string; desc: string }[] = []): { code: string; desc: string } | null {
     if (!code) return null;
-    return delayCodes.find(c => c.code === code) || null;
+    const norm = String(code).trim().toUpperCase();
+
+    // 1. Check user configured delay codes
+    const found = delayCodes.find(c => c.code.trim().toUpperCase() === norm);
+    if (found) return found;
+
+    // 2. Check standard IATA crew delay descriptions
+    if (STANDARD_CREW_CODES[norm]) {
+        return { code: norm, desc: STANDARD_CREW_CODES[norm] };
+    }
+
+    // 3. Fallback for subcodes or general crew prefix (6x, 94x, 95x)
+    if (norm.startsWith('6') || norm.startsWith('94') || norm.startsWith('95')) {
+        return { code: norm, desc: `Ekip Gecikmesi (${norm})` };
+    }
+
+    return null;
 }

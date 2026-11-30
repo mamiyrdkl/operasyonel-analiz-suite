@@ -267,7 +267,7 @@ export default function CrewConnectionTab() {
             onDrop={onDrop}
             onClick={() => fileRef.current?.click()}
           >
-            <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={e => { const f=e.target.files?.[0]; if(f) handleFile(f); }} />
+            <input ref={fileRef} type="file" accept=".xlsx,.xls,.xlsm,.xlsb,.csv,.ods,.tsv" className="hidden" onChange={e => { const f=e.target.files?.[0]; if(f) handleFile(f); }} />
             <Upload className={`w-12 h-12 mx-auto mb-4 ${isDragging ? 'text-cyan-500' : 'text-slate-400'}`} />
             <p className="text-sm font-semibold text-slate-700 mb-1">{isDragging ? 'Dosyayı bırakın...' : 'Excel dosyanızı sürükleyin veya tıklayın'}</p>
             <p className="text-xs text-slate-400">Her türlü Excel formatı desteklenir</p>

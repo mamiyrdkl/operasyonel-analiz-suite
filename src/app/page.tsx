@@ -10,7 +10,6 @@ import HotelReservationTab from '@/components/HotelReservationTab';
 import CheckInReportTab from '@/components/CheckInReportTab';
 import DelayTrackingTab from '@/components/DelayTrackingTab';
 import CrewConnectionTab from '@/components/CrewConnectionTab';
-import AllDelaysAnalysisTab from '@/components/AllDelaysAnalysisTab';
 import PortalScreen from '@/components/PortalScreen';
 import SettingsModal from '@/components/SettingsModal';
 import { SettingsProvider } from '@/lib/useSettings';
@@ -19,7 +18,7 @@ export type AppType = 'PORTAL' | 'ANALYSIS_SUITE' | 'HOTEL' | 'CHECK_IN' | 'DELA
 
 export default function DashboardPage() {
   const [currentApp, setCurrentApp] = useState<AppType>('PORTAL');
-  const [activeTab, setActiveTab] = useState<'analysis' | 'comparison' | 'crewDelay' | 'yearlyAnalysis' | 'allDelays'>('analysis');
+  const [activeTab, setActiveTab] = useState<'analysis' | 'comparison' | 'crewDelay' | 'yearlyAnalysis'>('analysis');
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
 
   if (currentApp === 'PORTAL') {
@@ -65,7 +64,6 @@ export default function DashboardPage() {
              <div style={{ display: activeTab === 'comparison' ? 'contents' : 'none' }}><ComparisonTab /></div>
              <div style={{ display: activeTab === 'crewDelay' ? 'contents' : 'none' }}><CrewDelayTab /></div>
              <div style={{ display: activeTab === 'yearlyAnalysis' ? 'contents' : 'none' }}><YearlyAnalysisTab /></div>
-             <div style={{ display: activeTab === 'allDelays' ? 'contents' : 'none' }}><AllDelaysAnalysisTab /></div>
            </>
         )}
 

@@ -8,12 +8,21 @@ export interface DelayCode {
 
 const DEFAULT_CHIEFS = ["SERDAR ERDOĞAN", "MESUT USLU", "MEHMET YARTAŞI", "İBRAHİM HAKKI AVŞAR"];
 const DEFAULT_DELAY_CODES: DelayCode[] = [
+    { code: "61",  desc: "Kokpit Ekibi - Kaptan/F.O. Eksik veya Geç" },
+    { code: "62",  desc: "Kabin Ekibi - Eksik veya Geç" },
+    { code: "63",  desc: "Ekip Planlama / Rezervasyon Hatası" },
+    { code: "64",  desc: "Ekip Eğitim" },
     { code: "64B", desc: "Kokpit personelinin görev süresi aşımı" }, 
     { code: "64D", desc: "Ekip planlaması veya ekip kontrol hatası" },
     { code: "64E", desc: "Ekip Kaynaklı - Diğer (64E)" },
+    { code: "65",  desc: "Ekip Devamsızlık / Özel Talep" },
+    { code: "66",  desc: "Ekip Geç Kalma (Diğer)" },
+    { code: "67",  desc: "Ekip Legalite (Yasal Dinlenme)" },
     { code: "67B", desc: "Kabin ekibi görev süresi aşımı" },
     { code: "67E", desc: "Ekip planlaması veya ekip kontrol hatası" }, 
     { code: "67F", desc: "Yedek Kabin Ekibi beklenmesi" },
+    { code: "68",  desc: "Ekip Sağlık / Revir" },
+    { code: "69",  desc: "Ekip - Diğer Sebepler" },
     { code: "94",  desc: "Kabin ekibinin baglantili seferi" }, 
     { code: "94A", desc: "Kabin ekibinin planlı uçuşa geç kalması" },
     { code: "94B", desc: "Kabin ekibinin planlı uçuşa geç kalması" }, 

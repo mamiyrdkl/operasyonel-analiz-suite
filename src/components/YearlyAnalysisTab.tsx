@@ -646,7 +646,7 @@ export default function YearlyAnalysisTab() {
           {totalFileCount > 0 && <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-bold">{totalFileCount} dosya</span>}
         </h2>
         <div className="flex items-center gap-2">
-          <input type="file" id="scheduleInput" accept=".xls,.xlsx,.csv" className="hidden" onChange={handleScheduleUpload} />
+          <input type="file" id="scheduleInput" accept=".xlsx,.xls,.xlsm,.xlsb,.csv,.ods,.tsv" className="hidden" onChange={handleScheduleUpload} />
           <label htmlFor="scheduleInput" className={`px-3 py-2 rounded-lg text-xs font-bold cursor-pointer transition flex items-center gap-1.5 border shadow-sm ${scheduleFile ? 'bg-green-50 text-green-700 border-green-300' : 'bg-purple-50 text-purple-700 border-purple-200 hover:bg-purple-100'}`}>
             <Users className="w-3.5 h-3.5" /> {scheduleFile ? `✓ ${scheduleFile.name}` : 'Çalışma Programı'}
           </label>
@@ -705,14 +705,14 @@ export default function YearlyAnalysisTab() {
                           </div>
                         ))}
                         <label className="block text-center text-[9px] text-green-600 hover:text-green-800 cursor-pointer font-bold mt-0.5">+ Ekle
-                          <input type="file" accept=".xls,.xlsx,.csv" className="hidden" multiple onChange={(e) => handleMonthFileUpload(mIdx, e)} />
+                          <input type="file" accept=".xlsx,.xls,.xlsm,.xlsb,.csv,.ods,.tsv" className="hidden" multiple onChange={(e) => handleMonthFileUpload(mIdx, e)} />
                         </label>
                       </div>
                     ) : (
                       <label className="flex flex-col items-center justify-center h-10 cursor-pointer group">
                         <Upload className="w-4 h-4 text-slate-300 group-hover:text-blue-500 transition" />
                         <span className="text-[9px] text-slate-400 group-hover:text-blue-600 font-medium mt-0.5">Seçin</span>
-                        <input type="file" accept=".xls,.xlsx,.csv" className="hidden" multiple onChange={(e) => handleMonthFileUpload(mIdx, e)} />
+                        <input type="file" accept=".xlsx,.xls,.xlsm,.xlsb,.csv,.ods,.tsv" className="hidden" multiple onChange={(e) => handleMonthFileUpload(mIdx, e)} />
                       </label>
                     )}
                   </div>

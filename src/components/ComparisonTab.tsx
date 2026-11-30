@@ -256,7 +256,7 @@ export default function ComparisonTab() {
                   {file1 && <span className="text-[10px] text-green-700 bg-green-50 px-2 py-0.5 rounded font-bold flex items-center gap-1 border border-green-200"><Check className="w-3 h-3"/> {file1.name}</span>}
                </div>
                <label className={`upload-box flex flex-col items-center justify-center h-16 border-2 border-dashed rounded-lg cursor-pointer transition-all duration-300 group w-full ${file1 ? 'border-green-400 bg-green-50 hover:bg-green-100' : 'border-slate-200 bg-slate-50 hover:bg-slate-100'}`}>
-                  <input type="file" accept=".xls,.xlsx,.csv" className="hidden" onChange={(e) => handleFileChange(e, 1)} />
+                  <input type="file" accept=".xlsx,.xls,.xlsm,.xlsb,.csv,.ods,.tsv" className="hidden" onChange={(e) => handleFileChange(e, 1)} />
                   <span className={`text-xs font-medium transition flex items-center gap-2 ${file1 ? 'text-green-600' : 'text-slate-500 group-hover:text-blue-600'}`}>
                       {file1 ? <Check className="w-5 h-5" /> : <UploadCloud className="w-5 h-5" />}
                       {file1 ? 'Yüklendi - Değiştir' : '1. Yıl Excel Dosyasını Seçin'}
@@ -270,7 +270,7 @@ export default function ComparisonTab() {
                   {file2 && <span className="text-[10px] text-green-700 bg-green-50 px-2 py-0.5 rounded font-bold flex items-center gap-1 border border-green-200"><Check className="w-3 h-3"/> {file2.name}</span>}
                </div>
                <label className={`upload-box flex flex-col items-center justify-center h-16 border-2 border-dashed rounded-lg cursor-pointer transition-all duration-300 group w-full ${file2 ? 'border-green-400 bg-green-50 hover:bg-green-100' : 'border-yellow-200 bg-yellow-50/30 hover:bg-yellow-50'}`}>
-                  <input type="file" accept=".xls,.xlsx,.csv" className="hidden" onChange={(e) => handleFileChange(e, 2)} />
+                  <input type="file" accept=".xlsx,.xls,.xlsm,.xlsb,.csv,.ods,.tsv" className="hidden" onChange={(e) => handleFileChange(e, 2)} />
                   <span className={`text-xs font-medium transition flex items-center gap-2 ${file2 ? 'text-green-600' : 'text-yellow-600 group-hover:text-yellow-700'}`}>
                        {file2 ? <Check className="w-5 h-5" /> : <UploadCloud className="w-5 h-5" />}
                        {file2 ? 'Yüklendi - Değiştir' : '2. Yıl Excel Dosyasını Seçin'}

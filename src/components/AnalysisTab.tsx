@@ -36,8 +36,25 @@ export default function AnalysisTab() {
     reader.onload = (e) => {
         try {
             const data = new Uint8Array(e.target?.result as ArrayBuffer);
-            const wb = XLSX.read(data, { type: 'array' });
-            const rawData: any[][] = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "" });
+            const wb = XLSX.read(data, { type: 'array', cellDates: true });
+            
+            // First sheet with data
+            let sheetName = wb.SheetNames[0];
+            for (const name of wb.SheetNames) {
+                const s = wb.Sheets[name];
+                if (s && s['!ref']) {
+                    sheetName = name;
+                    break;
+                }
+            }
+            
+            const rawData: any[][] = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, defval: "" });
+
+            if (!rawData || rawData.length < 2) {
+                alert("Excel dosyası boş veya başlık dışında veri içermiyor.");
+                setIsProcessing(false);
+                return;
+            }
 
             let headerRowIndex = -1;
             let maxMatchCount = 0;
@@ -52,7 +69,7 @@ export default function AnalysisTab() {
                 if (findColumnIndex(row, HEADER_ALIASES.depPort) !== -1) currentScore += 2;
                 
                 row.forEach((c: any) => {
-                    const str = cleanStr(c);
+                    const str = cleanStr(c).toUpperCase();
                     if(str.includes('DELAY') || str.includes('GECIKME') || str.includes('GECİKME')) currentScore += 1;
                 });
 
@@ -71,7 +88,7 @@ export default function AnalysisTab() {
             }
 
             if (headerRowIndex === -1) {
-                alert("Başlık satırı bulunamadı! Excel formatını kontrol edin.");
+                alert("Başlık satırı bulunamadı! Uçuş numarası (Flight / Uçuş No) sütunu içeren bir Excel dosyası yükleyin.");
                 setIsProcessing(false);
                 return;
             }
@@ -86,7 +103,15 @@ export default function AnalysisTab() {
             const idxAta = findColumnIndex(headerRow, HEADER_ALIASES.ata);
             const idxRemark = findColumnIndex(headerRow, HEADER_ALIASES.remark);
             const idxDateLong = findColumnIndex(headerRow, HEADER_ALIASES.dateLong);
-            const delayCols = extractDelayColumns(headerRow);
+            let delayCols = extractDelayColumns(headerRow);
+
+            if (delayCols.length === 0) {
+                const idxCode = findColumnIndex(headerRow, ["DELAY CODE", "GECIKME KODU", "CODE", "KOD", "IATA CODE"]);
+                const idxTime = findColumnIndex(headerRow, ["DELAY MIN", "DELAY MINUTES", "GECIKME SURESI", "GECIKME DK", "SURE", "TIME", "DELAY", "DK"]);
+                if (idxCode !== -1 && idxTime !== -1 && idxCode !== idxTime) {
+                    delayCols.push({ codeIdx: idxCode, timeIdx: idxTime });
+                }
+            }
 
             const parsedResults: any[] = [];
             let lastValidDate: Date | null = null;
@@ -99,12 +124,19 @@ export default function AnalysisTab() {
                 if (idxDateLong !== -1) dateObj = parseFlightDate(row[idxDateLong], false);
                 if (!dateObj && idxStd !== -1) dateObj = parseFlightDate(row[idxStd], false); 
                 
+                if (!dateObj) {
+                    for (let c = 0; c < row.length; c++) {
+                        const candidate = parseFlightDate(row[c], false);
+                        if (candidate) { dateObj = candidate; break; }
+                    }
+                }
+
                 if (!dateObj && lastValidDate) {
                     dateObj = new Date(lastValidDate.getTime());
                 } else if (dateObj) {
                     lastValidDate = dateObj;
                 } else {
-                    continue;
+                    dateObj = new Date();
                 }
 
                 const dateIso = dateObj.toISOString().split('T')[0];
@@ -151,14 +183,11 @@ export default function AnalysisTab() {
             // Tarihe göre (eskiden yeniye) ve her tarih içinde NIGHT → EARLY → LATE sırala
             const shiftOrder: Record<string, number> = { NIGHT: 0, EARLY: 1, LATE: 2 };
             parsedResults.sort((a: any, b: any) => {
-              // Önce tarihe göre sırala
               const dateCompare = (a.dateIso || '').localeCompare(b.dateIso || '');
               if (dateCompare !== 0) return dateCompare;
-              // Aynı tarihte vardiyaya göre sırala
               const shiftA = shiftOrder[a.shift] ?? 3;
               const shiftB = shiftOrder[b.shift] ?? 3;
               if (shiftA !== shiftB) return shiftA - shiftB;
-              // Aynı vardiyada STD'ye göre sırala
               const stdA = parseInt(String(a.std || '0').replace(/[^0-9]/g, '')) || 0;
               const stdB = parseInt(String(b.std || '0').replace(/[^0-9]/g, '')) || 0;
               return stdA - stdB;
@@ -166,11 +195,13 @@ export default function AnalysisTab() {
 
             setProcessedData(parsedResults);
             setIsProcessing(false);
-            if (parsedResults.length === 0) alert("Ekip Kaynaklı gecikme bulunamadı veya format uyumsuz.");
+            if (parsedResults.length === 0) {
+                alert("Yüklenen dosyada 15 dakika ve üzeri ekip kaynaklı gecikme kaydı bulunamadı.");
+            }
 
-        } catch (err) {
-            console.error(err);
-            alert("İşleme hatası");
+        } catch (err: any) {
+            console.error("Excel işleme hatası:", err);
+            alert("Excel dosyası okunurken hata oluştu: " + (err?.message || "Lütfen dosya biçimini kontrol edin."));
             setIsProcessing(false);
         }
     };
@@ -262,7 +293,7 @@ export default function AnalysisTab() {
         </h2>
         <div className="flex items-center gap-3">
             <div className="relative flex items-center gap-2">
-                <input type="file" id="fileInputAnalysis" accept=".xls,.xlsx,.csv" className="hidden" onChange={handleFileUpload} />
+                <input type="file" id="fileInputAnalysis" accept=".xlsx,.xls,.xlsm,.xlsb,.csv,.ods,.tsv" className="hidden" onChange={handleFileUpload} />
                 <label htmlFor="fileInputAnalysis" className="bg-white border text-slate-600 hover:bg-slate-50 px-4 py-2 rounded-lg text-xs font-bold cursor-pointer transition shadow-sm flex items-center gap-2">
                     <FolderOpen className="text-slate-500 w-4 h-4" /> <span>{fileName}</span>
                 </label>

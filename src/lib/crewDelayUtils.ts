@@ -258,27 +258,53 @@ export function calculateShiftSummaries(
  * Farklı Excel formatlarını destekler
  */
 export const COLUMN_MAPPINGS: Record<string, string[]> = {
-  flightNumber: ['flight', 'flight no', 'flight number', 'uçuş', 'ucus', 'flt', 'flt no', 'sefer', 'sefer no'],
-  date: ['date', 'tarih', 'flight date', 'uçuş tarihi', 'ucus tarihi', 'dep date'],
-  departureAirport: ['dep', 'departure', 'from', 'kalkış', 'kalkis', 'dep airport', 'origin', 'adep'],
-  arrivalAirport: ['arr', 'arrival', 'to', 'varış', 'varis', 'arr airport', 'destination', 'ades'],
-  std: ['std', 'scheduled', 'scheduled departure', 'planlanan', 'sobt'],
-  atd: ['atd', 'actual', 'actual departure', 'gerçekleşen', 'aobt', 'actual off block'],
-  delayMinutes: ['delay', 'delay min', 'delay minutes', 'gecikme', 'gecikme dk', 'gecikme dakika', 'delay time', 'del min', 'dakika', 'dk', 'duration', 'süre', 'sure'],
-  delayCode: ['code', 'delay code', 'gecikme kodu', 'kod', 'iata code', 'delay reason code'],
-  delaySubcode: ['subcode', 'sub code', 'sub', 'alt kod', 'delay sub code'],
-  delayDescription: ['description', 'reason', 'açıklama', 'aciklama', 'gecikme açıklama', 'delay reason', 'delay desc'],
-  acType: ['ac type', 'aircraft type', 'type', 'uçak tipi', 'ucak tipi', 'a/c type', 'actype'],
-  registration: ['registration', 'reg', 'tail', 'tescil', 'a/c reg', 'tail number'],
+  flightNumber: ['flight no', 'flight number', 'uçuş no', 'ucus no', 'sefer no', 'flt no', 'flight', 'uçuş', 'ucus', 'flt', 'sefer'],
+  date: ['flight date', 'uçuş tarihi', 'ucus tarihi', 'sefer tarihi', 'dep date', 'std date', 'date', 'tarih'],
+  departureAirport: ['dep port', 'dep airport', 'departure', 'origin', 'kalkış', 'kalkis', 'dep', 'from', 'adep'],
+  arrivalAirport: ['arr port', 'arr airport', 'arrival', 'destination', 'varış', 'varis', 'arr', 'to', 'ades', 'dest'],
+  std: ['scheduled departure', 'planlanan kalkış', 'planlanan kalkis', 'std utc', 'std local', 'scheduled', 'planlanan', 'std', 'sobt'],
+  atd: ['actual departure', 'gerçekleşen kalkış', 'gerceklesen kalkis', 'atd utc', 'atd local', 'actual', 'gerçekleşen', 'gerceklesen', 'atd', 'aobt'],
+  delayMinutes: ['delay minutes', 'delay min', 'delay time', 'gecikme dakika', 'gecikme dk', 'gecikme süresi', 'gecikme suresi', 'del min', 'duration', 'dakika', 'süre', 'sure', 'dk', 'delay', 'gecikme'],
+  delayCode: ['delay code', 'gecikme kodu', 'iata code', 'delay reason code', 'code', 'kod'],
+  delaySubcode: ['delay sub code', 'subcode', 'sub code', 'alt kod', 'sub'],
+  delayDescription: ['delay description', 'delay desc', 'delay reason', 'gecikme açıklama', 'gecikme aciklama', 'description', 'reason', 'açıklama', 'aciklama'],
+  acType: ['aircraft type', 'ac type', 'uçak tipi', 'ucak tipi', 'a/c type', 'actype', 'type'],
+  registration: ['registration', 'tail number', 'a/c reg', 'reg', 'tail', 'tescil'],
 };
 
 export function matchColumn(header: string): string | null {
-  const normalized = header.toLowerCase().trim();
+  if (!header) return null;
+  const normalized = header.toLowerCase().trim().replace(/[\s_-]+/g, ' ');
+
+  // 1. Exact match pass
   for (const [field, aliases] of Object.entries(COLUMN_MAPPINGS)) {
-    if (aliases.some(alias => normalized === alias || normalized.includes(alias))) {
+    if (aliases.some(alias => normalized === alias)) {
       return field;
     }
   }
+
+  // 2. Specific matching to prevent cross-matching
+  // If it explicitly refers to code/kod, it is delayCode or delaySubcode
+  if (normalized.includes('code') || normalized.includes('kod')) {
+    if (normalized.includes('sub') || normalized.includes('alt')) return 'delaySubcode';
+    return 'delayCode';
+  }
+
+  // 3. Fallback: check longest matching aliases first
+  const allAliases: { field: string; alias: string }[] = [];
+  for (const [field, aliases] of Object.entries(COLUMN_MAPPINGS)) {
+    for (const alias of aliases) {
+      allAliases.push({ field, alias });
+    }
+  }
+  allAliases.sort((a, b) => b.alias.length - a.alias.length);
+
+  for (const { field, alias } of allAliases) {
+    if (normalized.includes(alias) || (alias.length > 3 && normalized.length > 3 && alias.includes(normalized))) {
+      return field;
+    }
+  }
+
   return null;
 }
 
