@@ -1,9 +1,9 @@
 'use client';
 import { useState } from 'react';
-import { ArrowLeftRight, UploadCloud, Play, FileSpreadsheet, Check } from 'lucide-react';
+import { ArrowLeftRight, UploadCloud, Play, FileSpreadsheet, Check, Download } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { HEADER_ALIASES, findColumnIndex, parseFlightDate, cleanStr, extractDelayColumns, parseDelayTime, matchDelayCode } from '@/lib/excelParser';
-import { useSettings } from '@/lib/useSettings';
+import { useSettings, DEFAULT_DELAY_CODES } from '@/lib/useSettings';
 import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend, BarElement } from 'chart.js';
 import { Line, Bar } from 'react-chartjs-2';
 
@@ -45,9 +45,26 @@ export default function ComparisonTab() {
           reader.onload = (e) => {
              try {
                 const data = new Uint8Array(e.target?.result as ArrayBuffer);
-                const wb = XLSX.read(data, { type: 'array' });
-                const rawData: any[][] = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "" });
+                const wb = XLSX.read(data, { type: 'array', cellDates: true });
                 
+                // Select first sheet with data
+                let sheetName = wb.SheetNames[0];
+                for (const name of wb.SheetNames) {
+                    const s = wb.Sheets[name];
+                    if (s && s['!ref']) {
+                        sheetName = name;
+                        break;
+                    }
+                }
+
+                const rawData: any[][] = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, defval: "" });
+                
+                if (!rawData || rawData.length < 2) {
+                    console.warn(`[ComparisonTab] Dosya boş veya tek satırlı: ${file.name}`);
+                    resolve(null);
+                    return;
+                }
+
                 let headerRowIndex = -1;
                 let maxMatchCount = 0;
                 
@@ -58,19 +75,48 @@ export default function ComparisonTab() {
                     if (findColumnIndex(row, HEADER_ALIASES.flight) !== -1) currentScore += 10;
                     if (findColumnIndex(row, HEADER_ALIASES.dateLong) !== -1 || findColumnIndex(row, HEADER_ALIASES.std) !== -1) currentScore += 5;
                     row.forEach((c: any) => {
-                        const str = cleanStr(c);
-                        if(str.includes('DELAY') || str.includes('GECIKME')) currentScore += 1;
+                        const str = cleanStr(c).toUpperCase();
+                        if(str.includes('DELAY') || str.includes('GECIKME') || str.includes('GECİKME')) currentScore += 1;
                     });
-                    if (currentScore > maxMatchCount) { maxMatchCount = currentScore; headerRowIndex = i; }
+                    if (currentScore > maxMatchCount) { 
+                        maxMatchCount = currentScore; 
+                        headerRowIndex = i; 
+                    }
                 }
 
-                if (headerRowIndex === -1) { resolve(null); return; }
+                // Fallback: search for flight column directly
+                if (maxMatchCount < 10) {
+                    for (let i = 0; i < Math.min(100, rawData.length); i++) {
+                        if (findColumnIndex(rawData[i], HEADER_ALIASES.flight) !== -1) {
+                            headerRowIndex = i;
+                            break;
+                        }
+                    }
+                }
+
+                if (headerRowIndex === -1) {
+                    console.warn(`[ComparisonTab] Başlık satırı bulunamadı: ${file.name}`);
+                    resolve(null);
+                    return;
+                }
 
                 const headerRow = rawData[headerRowIndex];
                 const idxFlight = findColumnIndex(headerRow, HEADER_ALIASES.flight);
                 const idxDateLong = findColumnIndex(headerRow, HEADER_ALIASES.dateLong);
                 const idxStd = findColumnIndex(headerRow, HEADER_ALIASES.std);
-                const delayCols = extractDelayColumns(headerRow);
+                const idxAtd = findColumnIndex(headerRow, HEADER_ALIASES.atd);
+                let delayCols = extractDelayColumns(headerRow);
+
+                if (delayCols.length === 0) {
+                    const idxCode = findColumnIndex(headerRow, ["DELAY CODE", "GECIKME KODU", "CODE", "KOD", "IATA CODE"]);
+                    const idxTime = findColumnIndex(headerRow, ["DELAY MIN", "DELAY MINUTES", "GECIKME SURESI", "GECIKME DK", "SURE", "TIME", "DELAY", "DK"]);
+                    if (idxCode !== -1 && idxTime !== -1 && idxCode !== idxTime) {
+                        delayCols.push({ codeIdx: idxCode, timeIdx: idxTime });
+                    }
+                }
+
+                // Active delay codes from settings or defaults
+                const activeCodes = (delayCodes && delayCodes.length > 0) ? delayCodes : DEFAULT_DELAY_CODES;
 
                 const stats: Record<string, TimeStats> = {};
                 let detectedYear = fallbackLabel;
@@ -86,9 +132,20 @@ export default function ComparisonTab() {
                     if (idxDateLong !== -1) dateObj = parseFlightDate(row[idxDateLong], false);
                     if (!dateObj && idxStd !== -1) dateObj = parseFlightDate(row[idxStd], false); 
                     
-                    if (!dateObj && lastValidDate) dateObj = new Date(lastValidDate.getTime());
-                    else if (dateObj) lastValidDate = dateObj;
-                    else continue;
+                    if (!dateObj) {
+                        for (let c = 0; c < row.length; c++) {
+                            const candidate = parseFlightDate(row[c], false);
+                            if (candidate) { dateObj = candidate; break; }
+                        }
+                    }
+
+                    if (!dateObj && lastValidDate) {
+                        dateObj = new Date(lastValidDate.getTime());
+                    } else if (dateObj) {
+                        lastValidDate = dateObj;
+                    } else {
+                        continue;
+                    }
                     
                     const yr = dateObj.getUTCFullYear();
                     if (detectedYear === fallbackLabel && !fileYearMatch && yr > 2000 && yr <= 2100) {
@@ -113,15 +170,30 @@ export default function ComparisonTab() {
                         const time = parseDelayTime(row[g.timeIdx]);
                         flightTotalDelayMins += time;
                         
-                        const isCrewCode = matchDelayCode(code, delayCodes);
+                        const isCrewCode = matchDelayCode(code, activeCodes);
                         if (isCrewCode && time >= 15) {
                             hasCrewDelay = true;
                             flightCrewDelayMins += time;
                         }
                     });
 
+                    // If flightTotalDelayMins is still 0, check difference between ATD and STD
+                    if (flightTotalDelayMins === 0 && idxStd !== -1 && idxAtd !== -1 && row[idxStd] && row[idxAtd]) {
+                        const stdClean = String(row[idxStd]).replace(/[^0-9]/g, '').padStart(4, '0');
+                        const atdClean = String(row[idxAtd]).replace(/[^0-9]/g, '').padStart(4, '0');
+                        const sH = parseInt(stdClean.substring(0, 2), 10) || 0;
+                        const sM = parseInt(stdClean.substring(2, 4), 10) || 0;
+                        let aH = parseInt(atdClean.substring(0, 2), 10) || 0;
+                        let aM = parseInt(atdClean.substring(2, 4), 10) || 0;
+                        const sTotal = sH * 60 + sM;
+                        let aTotal = aH * 60 + aM;
+                        if (aTotal < sTotal - 120) aTotal += 1440;
+                        const diff = aTotal - sTotal;
+                        if (diff > 0) flightTotalDelayMins = diff;
+                    }
+
                     stats[timeKey].totalFlights += 1;
-                    if (flightTotalDelayMins <= 15) stats[timeKey].onTime += 1;
+                    if (flightTotalDelayMins < 15) stats[timeKey].onTime += 1;
                     stats[timeKey].totalDelayMins += flightTotalDelayMins;
 
                     if (hasCrewDelay) {
@@ -131,29 +203,44 @@ export default function ComparisonTab() {
                 }
                 
                 resolve({ yearLabel: detectedYear, stats });
-             } catch(err) { resolve(null); }
-          }
+             } catch(err) {
+                 console.error('[ComparisonTab] Dosya ayrıştırma hatası:', err);
+                 resolve(null);
+             }
+          };
           reader.readAsArrayBuffer(file);
       });
-  }
+  };
 
   const compareData = async () => {
-    if(!file1 || !file2) return;
-    if(delayCodes.length === 0) {
-        alert("Lütfen Ayarlar kısmından Gecikme Kodları tanımlayın!");
+    if(!file1 || !file2) {
+        alert("Lütfen her iki yılın Excel dosyasını da seçin!");
         return;
     }
     setIsProcessing(true);
     
-    const y1Data = await parseYearlyData(file1, "YIL 1");
-    const y2Data = await parseYearlyData(file2, "YIL 2");
-    
-    if(y1Data && y2Data) {
-        setResults({ y1: y1Data, y2: y2Data });
-    } else {
-        alert("Dosyalar ayrıştırılamadı. Formatları kontrol edin.");
+    try {
+        const y1Data = await parseYearlyData(file1, "1. YIL");
+        const y2Data = await parseYearlyData(file2, "2. YIL");
+        
+        if (y1Data && y2Data) {
+            const y1Keys = Object.keys(y1Data.stats);
+            const y2Keys = Object.keys(y2Data.stats);
+
+            if (y1Keys.length === 0 && y2Keys.length === 0) {
+                alert("Yüklenen dosyalarda uçuş verisi bulunamadı. Lütfen uçuş numarası ve tarih içeren Excel dosyaları seçin.");
+            } else {
+                setResults({ y1: y1Data, y2: y2Data });
+            }
+        } else {
+            alert("Dosyalar ayrıştırılamadı. Lütfen Excel formatlarının geçerli olduğundan ve uçuş numarası sütunu içerdiğinden emin olun.");
+        }
+    } catch (err: any) {
+        console.error('[ComparisonTab] Karşılaştırma hatası:', err);
+        alert("Karşılaştırma sırasında bir hata oluştu: " + (err?.message || ""));
+    } finally {
+        setIsProcessing(false);
     }
-    setIsProcessing(false);
   };
 
   const calculateTotals = (data?: YearData) => {
@@ -163,7 +250,7 @@ export default function ComparisonTab() {
           tf+=m.totalFlights; ot+=m.onTime; tdm+=m.totalDelayMins; cdc+=m.crewDelayCount; cdm+=m.crewDelayMins;
       });
       return { tf, ot, tdm, cdc, cdm };
-  }
+  };
 
   const t1 = calculateTotals(results?.y1);
   const t2 = calculateTotals(results?.y2);
@@ -187,33 +274,84 @@ export default function ComparisonTab() {
   const s1data = sortedKeys.map(k => getS1(k));
   const s2data = sortedKeys.map(k => getS2(k));
 
+  const y1Name = results?.y1.yearLabel || '1. Yıl';
+  const y2Name = results?.y2.yearLabel || '2. Yıl';
+
   const otpChartData = {
       labels: sortedKeys,
       datasets: [
-          { label: results?.y1.yearLabel || 'Y1', data: s1data.map(s => s.totalFlights ? (s.onTime / s.totalFlights * 100) : 0), borderColor: '#94a3b8', backgroundColor: '#94a3b8', tension: 0.3 },
-          { label: results?.y2.yearLabel || 'Y2', data: s2data.map(s => s.totalFlights ? (s.onTime / s.totalFlights * 100) : 0), borderColor: '#eab308', backgroundColor: '#eab308', tension: 0.3 }
+          { label: y1Name, data: s1data.map(s => s.totalFlights ? (s.onTime / s.totalFlights * 100) : 0), borderColor: '#94a3b8', backgroundColor: '#94a3b8', tension: 0.3 },
+          { label: y2Name, data: s2data.map(s => s.totalFlights ? (s.onTime / s.totalFlights * 100) : 0), borderColor: '#eab308', backgroundColor: '#eab308', tension: 0.3 }
       ]
   };
 
   const delayChartData = {
       labels: sortedKeys,
       datasets: [
-          { label: results?.y1.yearLabel || 'Y1', data: s1data.map(s => s.crewDelayMins), backgroundColor: '#cbd5e1' },
-          { label: results?.y2.yearLabel || 'Y2', data: s2data.map(s => s.crewDelayMins), backgroundColor: '#f59e0b' }
+          { label: y1Name, data: s1data.map(s => s.crewDelayMins), backgroundColor: '#cbd5e1' },
+          { label: y2Name, data: s2data.map(s => s.crewDelayMins), backgroundColor: '#f59e0b' }
       ]
   };
 
   const ratioChartData = {
       labels: sortedKeys,
       datasets: [
-          { label: results?.y1.yearLabel || 'Y1', data: s1data.map(s => s.totalFlights ? (s.crewDelayMins / s.totalFlights) : 0), borderColor: '#94a3b8', tension: 0.3 },
-          { label: results?.y2.yearLabel || 'Y2', data: s2data.map(s => s.totalFlights ? (s.crewDelayMins / s.totalFlights) : 0), borderColor: '#eab308', tension: 0.3 }
+          { label: y1Name, data: s1data.map(s => s.totalFlights ? (s.crewDelayMins / s.totalFlights) : 0), borderColor: '#94a3b8', tension: 0.3 },
+          { label: y2Name, data: s2data.map(s => s.totalFlights ? (s.crewDelayMins / s.totalFlights) : 0), borderColor: '#eab308', tension: 0.3 }
       ]
   };
 
   const fmtMins = (mins: number): string => {
-    if (!mins) return '-';
+    if (!mins && mins !== 0) return '-';
     return `${mins}`;
+  };
+
+  const exportToExcel = () => {
+    if (!results || sortedKeys.length === 0) return;
+
+    const headers = [
+      'GÜN',
+      `UÇUŞ (${y1Name})`, `UÇUŞ (${y2Name})`,
+      `ON-TIME % (${y1Name})`, `ON-TIME % (${y2Name})`,
+      `EKİP GECİKME ADET (${y1Name})`, `EKİP GECİKME ADET (${y2Name})`,
+      `EKİP GECİKME DK (${y1Name})`, `EKİP GECİKME DK (${y2Name})`,
+      `ETKİ RATIO (${y1Name})`, `ETKİ RATIO (${y2Name})`
+    ];
+
+    const rows = sortedKeys.map(k => {
+      const y1s = getS1(k);
+      const y2s = getS2(k);
+      const y1Otp = y1s.totalFlights ? Number((y1s.onTime / y1s.totalFlights * 100).toFixed(1)) : 0;
+      const y2Otp = y2s.totalFlights ? Number((y2s.onTime / y2s.totalFlights * 100).toFixed(1)) : 0;
+      const y1Etki = y1s.totalFlights ? Number((y1s.crewDelayMins / y1s.totalFlights).toFixed(3)) : 0;
+      const y2Etki = y2s.totalFlights ? Number((y2s.crewDelayMins / y2s.totalFlights).toFixed(3)) : 0;
+
+      return [
+        k,
+        y1s.totalFlights, y2s.totalFlights,
+        y1Otp, y2Otp,
+        y1s.crewDelayCount, y2s.crewDelayCount,
+        y1s.crewDelayMins, y2s.crewDelayMins,
+        y1Etki, y2Etki
+      ];
+    });
+
+    // Totals row
+    rows.push([
+      'TOPLAM / ORTALAMA',
+      t1.tf, t2.tf,
+      t1.tf ? Number((t1.ot / t1.tf * 100).toFixed(1)) : 0,
+      t2.tf ? Number((t2.ot / t2.tf * 100).toFixed(1)) : 0,
+      t1.cdc, t2.cdc,
+      t1.cdm, t2.cdm,
+      t1.tf ? Number((t1.cdm / t1.tf).toFixed(3)) : 0,
+      t2.tf ? Number((t2.cdm / t2.tf).toFixed(3)) : 0
+    ]);
+
+    const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Karşılaştırma');
+    XLSX.writeFile(wb, `Yillik_Karsilastirma_${y1Name}_vs_${y2Name}.xlsx`);
   };
 
   return (
@@ -229,13 +367,17 @@ export default function ComparisonTab() {
             <button 
                disabled={!file1 || !file2 || isProcessing}
                onClick={compareData}
-               className="bg-slate-900 hover:bg-slate-800 text-white px-5 py-2.5 rounded-lg text-xs font-bold shadow-md transition disabled:opacity-50 flex items-center gap-2"
+               className="bg-slate-900 hover:bg-slate-800 text-white px-5 py-2.5 rounded-lg text-xs font-bold shadow-md transition disabled:opacity-50 flex items-center gap-2 cursor-pointer"
             >
                <Play className={`w-4 h-4 ${isProcessing ? 'animate-pulse' : ''}`} /> KARŞILAŞTIR
             </button>
             <div className="h-6 w-px bg-slate-200 mx-1"></div>
-            <button disabled={!results} className="bg-green-600 hover:bg-green-700 text-white px-5 py-2.5 rounded-lg text-xs font-bold shadow-md transition disabled:opacity-50 flex items-center gap-2">
-               <FileSpreadsheet className="w-4 h-4" /> EXCEL
+            <button 
+               disabled={!results} 
+               onClick={exportToExcel}
+               className="bg-green-600 hover:bg-green-700 text-white px-5 py-2.5 rounded-lg text-xs font-bold shadow-md transition disabled:opacity-50 flex items-center gap-2 cursor-pointer"
+            >
+               <Download className="w-4 h-4" /> EXCEL İNDİR
             </button>
         </div>
       </header>
@@ -245,7 +387,7 @@ export default function ComparisonTab() {
            <div className="absolute inset-0 bg-white/80 backdrop-blur-sm z-50 flex items-center justify-center rounded-xl">
               <div className="flex flex-col items-center">
                  <Play className="w-12 h-12 text-blue-600 animate-pulse mb-4" />
-                 <span className="font-bold text-slate-800 tracking-wider">DEVASA KARŞILAŞTIRMA YAPILIYOR...</span>
+                 <span className="font-bold text-slate-800 tracking-wider">KARŞILAŞTIRMA YAPILIYOR...</span>
               </div>
            </div>
          )}
@@ -298,24 +440,24 @@ export default function ComparisonTab() {
                                <th colSpan={2} className="w-24 bg-slate-200 text-slate-700 text-center border-b border-slate-300 font-bold">ETKİ (Ratio)</th>
                             </tr>
                             <tr>
-                               <th className="bg-slate-100 text-slate-600 font-bold text-center border-b">{results.y1.yearLabel}</th>
-                               <th className="bg-yellow-100 text-yellow-800 font-bold text-center border-b border-r border-slate-300">{results.y2.yearLabel}</th>
-                               
-                               <th className="bg-slate-100 text-slate-600 font-bold text-center border-b">{results.y1.yearLabel}</th>
-                               <th className="bg-yellow-100 text-yellow-800 font-bold text-center border-b border-r border-slate-300">{results.y2.yearLabel}</th>
-                               
-                               <th className="bg-slate-100 text-slate-600 font-bold text-center border-b">{results.y1.yearLabel}</th>
-                               <th className="bg-yellow-100 text-yellow-800 font-bold text-center border-b border-r border-slate-300">{results.y2.yearLabel}</th>
-                               
-                               <th className="bg-slate-100 text-slate-600 font-bold text-center border-b">{results.y1.yearLabel}</th>
-                               <th className="bg-yellow-100 text-yellow-800 font-bold text-center border-b border-r border-slate-300">{results.y2.yearLabel}</th>
+                               <th className="bg-slate-100 text-slate-600 font-bold text-center border-b">{y1Name}</th>
+                               <th className="bg-yellow-100 text-yellow-800 font-bold text-center border-b border-r border-slate-300">{y2Name}</th>
+                                
+                               <th className="bg-slate-100 text-slate-600 font-bold text-center border-b">{y1Name}</th>
+                               <th className="bg-yellow-100 text-yellow-800 font-bold text-center border-b border-r border-slate-300">{y2Name}</th>
+                                
+                               <th className="bg-slate-100 text-slate-600 font-bold text-center border-b">{y1Name}</th>
+                               <th className="bg-yellow-100 text-yellow-800 font-bold text-center border-b border-r border-slate-300">{y2Name}</th>
+                                
+                               <th className="bg-slate-100 text-slate-600 font-bold text-center border-b">{y1Name}</th>
+                               <th className="bg-yellow-100 text-yellow-800 font-bold text-center border-b border-r border-slate-300">{y2Name}</th>
 
-                               <th className="bg-slate-100 text-slate-600 font-bold text-center border-b">{results.y1.yearLabel}</th>
-                               <th className="bg-yellow-100 text-yellow-800 font-bold text-center border-b">{results.y2.yearLabel}</th>
+                               <th className="bg-slate-100 text-slate-600 font-bold text-center border-b">{y1Name}</th>
+                               <th className="bg-yellow-100 text-yellow-800 font-bold text-center border-b">{y2Name}</th>
                             </tr>
                          </thead>
                          <tbody>
-                            {sortedKeys.map((k, i) => {
+                            {sortedKeys.map((k) => {
                                 const y1s = getS1(k);
                                 const y2s = getS2(k);
                                 const y1Otp = y1s.totalFlights ? (y1s.onTime / y1s.totalFlights * 100).toFixed(1) : "-";
@@ -348,10 +490,10 @@ export default function ComparisonTab() {
                             <tr>
                                 <td className="p-2 border-r border-slate-300 text-xs">YIL</td>
                                 <td className="p-2">{t1.tf}</td><td className="p-2 bg-yellow-200 border-r border-slate-400">{t2.tf}</td>
-                                <td className="p-2">{(t1.ot/t1.tf*100 || 0).toFixed(1)}%</td><td className="p-2 bg-yellow-200 border-r border-slate-400">{(t2.ot/t2.tf*100 || 0).toFixed(1)}%</td>
+                                <td className="p-2">{t1.tf ? (t1.ot/t1.tf*100).toFixed(1) : '0'}%</td><td className="p-2 bg-yellow-200 border-r border-slate-400">{t2.tf ? (t2.ot/t2.tf*100).toFixed(1) : '0'}%</td>
                                 <td className="p-2">{t1.cdc}</td><td className="p-2 bg-yellow-200 border-r border-slate-400">{t2.cdc}</td>
                                 <td className="p-2 text-rose-700 font-mono">{fmtMins(t1.cdm)}</td><td className="p-2 bg-yellow-200 text-rose-700 border-r border-slate-400 font-mono">{fmtMins(t2.cdm)}</td>
-                                <td className="p-2 font-mono">{(t1.cdm/t1.tf || 0).toFixed(3)}</td><td className="p-2 bg-yellow-200 font-mono">{(t2.cdm/t2.tf || 0).toFixed(3)}</td>
+                                <td className="p-2 font-mono">{t1.tf ? (t1.cdm/t1.tf).toFixed(3) : '0.000'}</td><td className="p-2 bg-yellow-200 font-mono">{t2.tf ? (t2.cdm/t2.tf).toFixed(3) : '0.000'}</td>
                             </tr>
                          </tfoot>
                       </table>

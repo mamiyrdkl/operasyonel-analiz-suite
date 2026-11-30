@@ -7,7 +7,7 @@ export interface DelayCode {
 }
 
 const DEFAULT_CHIEFS = ["SERDAR ERDOĞAN", "MESUT USLU", "MEHMET YARTAŞI", "İBRAHİM HAKKI AVŞAR"];
-const DEFAULT_DELAY_CODES: DelayCode[] = [
+export const DEFAULT_DELAY_CODES: DelayCode[] = [
     { code: "64B", desc: "Kokpit personelinin görev süresi aşımı" }, 
     { code: "64D", desc: "Ekip planlaması veya ekip kontrol hatası" },
     { code: "64E", desc: "Ekip Kaynaklı - Diğer (64E)" },

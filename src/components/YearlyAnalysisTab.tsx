@@ -343,8 +343,23 @@ export default function YearlyAnalysisTab() {
       reader.onload = (e) => {
         try {
           const raw = new Uint8Array(e.target?.result as ArrayBuffer);
-          const wb = XLSX.read(raw, { type: 'array' });
-          const rawData: any[][] = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
+          const wb = XLSX.read(raw, { type: 'array', cellDates: true });
+          
+          let sheetName = wb.SheetNames[0];
+          for (const name of wb.SheetNames) {
+            const s = wb.Sheets[name];
+            if (s && s['!ref']) {
+              sheetName = name;
+              break;
+            }
+          }
+
+          const rawData: any[][] = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, defval: '' });
+
+          if (!rawData || rawData.length < 2) {
+            resolve([]);
+            return;
+          }
 
           let headerRowIndex = -1, maxScore = 0;
           for (let i = 0; i < Math.min(100, rawData.length); i++) {
@@ -354,9 +369,19 @@ export default function YearlyAnalysisTab() {
             if (findColumnIndex(row, HEADER_ALIASES.flight) !== -1) score += 10;
             if (findColumnIndex(row, HEADER_ALIASES.dateLong) !== -1 || findColumnIndex(row, HEADER_ALIASES.std) !== -1) score += 5;
             if (findColumnIndex(row, HEADER_ALIASES.depPort) !== -1) score += 2;
-            row.forEach((c: any) => { const s = cleanStr(c); if (s.includes('DELAY') || s.includes('GECIKME') || s.includes('GECİKME')) score += 1; });
+            row.forEach((c: any) => { const s = cleanStr(c).toUpperCase(); if (s.includes('DELAY') || s.includes('GECIKME') || s.includes('GECİKME')) score += 1; });
             if (score > maxScore) { maxScore = score; headerRowIndex = i; }
           }
+
+          if (maxScore < 10) {
+            for (let i = 0; i < Math.min(100, rawData.length); i++) {
+              if (findColumnIndex(rawData[i], HEADER_ALIASES.flight) !== -1) {
+                headerRowIndex = i;
+                break;
+              }
+            }
+          }
+
           if (headerRowIndex === -1) { resolve([]); return; }
 
           const headerRow = rawData[headerRowIndex];
@@ -367,7 +392,15 @@ export default function YearlyAnalysisTab() {
           const idxAtd = findColumnIndex(headerRow, HEADER_ALIASES.atd);
           const idxRemark = findColumnIndex(headerRow, HEADER_ALIASES.remark);
           const idxDateLong = findColumnIndex(headerRow, HEADER_ALIASES.dateLong);
-          const delayCols = extractDelayColumns(headerRow);
+          let delayCols = extractDelayColumns(headerRow);
+
+          if (delayCols.length === 0) {
+            const idxCode = findColumnIndex(headerRow, ["DELAY CODE", "GECIKME KODU", "CODE", "KOD", "IATA CODE"]);
+            const idxTime = findColumnIndex(headerRow, ["DELAY MIN", "DELAY MINUTES", "GECIKME SURESI", "GECIKME DK", "SURE", "TIME", "DELAY", "DK"]);
+            if (idxCode !== -1 && idxTime !== -1 && idxCode !== idxTime) {
+              delayCols.push({ codeIdx: idxCode, timeIdx: idxTime });
+            }
+          }
 
           const results: YearlyRecord[] = [];
           let lastValidDate: Date | null = null;
@@ -379,6 +412,12 @@ export default function YearlyAnalysisTab() {
             let dateObj: Date | null = null;
             if (idxDateLong !== -1) dateObj = parseFlightDate(row[idxDateLong], false);
             if (!dateObj && idxStd !== -1) dateObj = parseFlightDate(row[idxStd], false);
+            if (!dateObj) {
+              for (let c = 0; c < row.length; c++) {
+                const candidate = parseFlightDate(row[c], false);
+                if (candidate) { dateObj = candidate; break; }
+              }
+            }
             if (!dateObj && lastValidDate) dateObj = new Date(lastValidDate.getTime());
             else if (dateObj) lastValidDate = dateObj;
             else continue;
