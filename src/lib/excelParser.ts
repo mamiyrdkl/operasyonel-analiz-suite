@@ -258,54 +258,13 @@ export function parseDelayTime(raw: any): number {
     return parseInt(cleaned, 10) || 0;
 }
 
-// Standard IATA Crew Delay Code descriptions
-const STANDARD_CREW_CODES: Record<string, string> = {
-    '61': 'Kokpit Ekibi - Kaptan/F.O. Eksik veya Geç',
-    '62': 'Kabin Ekibi - Eksik veya Geç',
-    '63': 'Ekip Planlama / Rezervasyon Hatası',
-    '64': 'Ekip Eğitim',
-    '64B': 'Kokpit personelinin görev süresi aşımı',
-    '64D': 'Ekip planlaması veya ekip kontrol hatası',
-    '64E': 'Ekip Kaynaklı - Diğer (64E)',
-    '65': 'Ekip Devamsızlık / Özel Talep',
-    '66': 'Ekip Geç Kalma (Diğer)',
-    '67': 'Ekip Legalite (Yasal Dinlenme)',
-    '67B': 'Kabin ekibi görev süresi aşımı',
-    '67E': 'Ekip planlaması veya ekip kontrol hatası',
-    '67F': 'Yedek Kabin Ekibi beklenmesi',
-    '68': 'Ekip Sağlık / Revir',
-    '69': 'Ekip - Diğer Sebepler',
-    '94': 'Kabin ekibinin bağlantılı seferi',
-    '94A': 'Kabin ekibinin planlı uçuşa geç kalması',
-    '94B': 'Kabin ekibinin planlı uçuşa geç kalması',
-    '95': 'Tüm ekibin bağlantılı seferi',
-    '95A': 'Tüm ekibin planlı uçuşa geç kalması',
-    '95B': 'Tüm ekibin planlı uçuşa geç kalması',
-    '95C': 'Kokpit ekibinin planlı uçuşa geç kalması',
-    '95D': 'Kokpit ekibinin planlı uçuşa geç kalması'
-};
-
 /**
- * Gecikme kodunu ayarlardaki kodlarla eşleştir
- * Öncelik kullanıcı ayarlarında; bulunamazsa standart IATA ekip gecikme kodları kullanılır.
+ * Gecikme kodunu ayarlardaki kodlarla eşleştir (tüm sekmeler aynı mantığı kullanır)
+ * SADECE ayarlarda tanımlı olan gecikme kodları analize dahil edilir.
+ * Ayarlarda tanımlı olmayan hiçbir kod kesinlikle dahil edilmez.
  */
 export function matchDelayCode(code: string, delayCodes: { code: string; desc: string }[] = []): { code: string; desc: string } | null {
-    if (!code) return null;
+    if (!code || !delayCodes || delayCodes.length === 0) return null;
     const norm = String(code).trim().toUpperCase();
-
-    // 1. Check user configured delay codes
-    const found = delayCodes.find(c => c.code.trim().toUpperCase() === norm);
-    if (found) return found;
-
-    // 2. Check standard IATA crew delay descriptions
-    if (STANDARD_CREW_CODES[norm]) {
-        return { code: norm, desc: STANDARD_CREW_CODES[norm] };
-    }
-
-    // 3. Fallback for subcodes or general crew prefix (6x, 94x, 95x)
-    if (norm.startsWith('6') || norm.startsWith('94') || norm.startsWith('95')) {
-        return { code: norm, desc: `Ekip Gecikmesi (${norm})` };
-    }
-
-    return null;
+    return delayCodes.find(c => c.code.trim().toUpperCase() === norm) || null;
 }

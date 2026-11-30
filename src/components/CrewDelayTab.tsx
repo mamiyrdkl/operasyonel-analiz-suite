@@ -18,6 +18,8 @@ import {
   getShiftTimeRange,
 } from '@/lib/crewDelayUtils';
 import { exportCrewDelayWithLogo } from '@/lib/excelExport';
+import { matchDelayCode } from '@/lib/excelParser';
+import { useSettings } from '@/lib/useSettings';
 import {
   Upload,
   Plane,
@@ -48,6 +50,7 @@ interface ColumnMapping {
 }
 
 export default function CrewDelayTab() {
+  const { delayCodes } = useSettings();
   // ========== STATE ==========
   const [flights, setFlights] = useState<FlightRecord[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
@@ -255,7 +258,9 @@ export default function CrewDelayTab() {
         }
       }
 
-      const isCrewDelay = isCrewDelayCode(delayCode);
+      const isCrewDelay = delayCodes.length > 0 
+        ? !!matchDelayCode(delayCode, delayCodes)
+        : isCrewDelayCode(delayCode);
       const shift = getShift(std || atd);
 
       return {
